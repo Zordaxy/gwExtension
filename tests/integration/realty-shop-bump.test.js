@@ -42,11 +42,12 @@ test('captured realty fixture selects exactly the 12 shops and places both progr
   const panel = document.querySelector('[data-test-continuous-bump-panel]');
   expect([...panel.children].map((element) => element.className)).toEqual([
     'realty-bump-status', 'realty-shop-progress', 'realty-bump-counter', 'realty-bump-started',
-    'realty-bump-elapsed', 'realty-bump-countdown', 'realty-shop-item-progress',
+    'realty-bump-elapsed', 'realty-bump-countdown', 'realty-bump-last-run', 'realty-shop-item-progress',
   ]);
   const tables = panel.previousElementSibling;
   expect(tables.querySelector('[data-test-realty-seller-summary]')).not.toBeNull();
   expect(tables.querySelector('[data-test-realty-property-summary]')).not.toBeNull();
+  expect(tables.querySelector('.realty-sellers-details > summary').textContent).toBe('Analytics');
   expect(itemProgress.parentElement).toBe(panel);
   expect(progress.parentElement).toBe(panel);
   expect(progress.previousElementSibling.className).toBe('realty-bump-status');
@@ -280,7 +281,7 @@ test('continuous mode runs immediately, repeats without overlap, logs results, c
   expect(document.querySelector('[data-test-shop-bump-results]')).toBeNull();
 });
 
-test('unchanged shops skip one continuous iteration, retry after skipping, and reset on restart', async () => {
+test('unchanged shops skip two continuous iterations, retry after skipping, and reset on restart', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   send.mockImplementation(async (message) => {
     if (message.type === 'open-shop-bump') {
@@ -312,7 +313,7 @@ test('unchanged shops skip one continuous iteration, retry after skipping, and r
   expect(all).toHaveLength(12);
   fireEvent.click(propertyTable.querySelector('th button'));
   expect(propertyTable.tBodies[0].hidden).toBe(true);
-  for (const expected of [all.slice(0, 2), all, all.slice(0, 2)]) {
+  for (const expected of [all.slice(0, 2), all.slice(0, 2), all, all.slice(0, 2)]) {
     const before = openings().length;
     receive({ type: 'continuous-shop-bump-tick' }, {}, vi.fn());
     await vi.advanceTimersByTimeAsync(3000);
@@ -321,18 +322,18 @@ test('unchanged shops skip one continuous iteration, retry after skipping, and r
   expect(document.querySelector('[data-test-realty-shop-progress]').textContent).toBe('shops: 12/12 (10 skipped)');
   const lastResults = log.mock.calls.filter(([label]) => label === 'continuously bump results').at(-1)[1].results;
   expect(lastResults.filter((result) => result.skipped)).toHaveLength(10);
-  expect(document.querySelector('[data-test-continuous-bump-count]').textContent).toBe('Runs: 4');
+  expect(document.querySelector('[data-test-continuous-bump-count]').textContent).toBe('Runs: 5');
   expect(propertyTable.tBodies[0].hidden).toBe(true);
   const firstProperty = propertyTable.tBodies[0].rows[0];
   expect(firstProperty.cells[0].textContent).toBe('Магазин аксессуаров #118340');
-  expect(firstProperty.cells[1].textContent).toBe('4');
-  expect(firstProperty.cells[2].textContent).toBe('4');
+  expect(firstProperty.cells[1].textContent).toBe('5');
+  expect(firstProperty.cells[2].textContent).toBe('5');
   expect([...propertyTable.tHead.rows[0].cells].map((cell) => cell.textContent))
-    .toEqual(['property · 12', 'iterations · 24', 'updates · 4']);
+    .toEqual(['property · 12', 'iterations · 25', 'updates · 5']);
   expect(firstProperty.querySelector('a').href).toBe('https://www.gwars.io/object.php?id=118340');
   expect(firstProperty.querySelector('a').target).toBe('_blank');
   expect([...propertyTable.tBodies[0].rows].map((row) => row.cells[1].textContent))
-    .toEqual(['4', ...Array(10).fill('2'), '0']);
+    .toEqual(['5', ...Array(10).fill('2'), '0']);
   expect(propertyTable.tBodies[0].rows[11].querySelector('a').getAttribute('href')).toBe('/object.php?id=101661');
   expect([...propertyTable.tBodies[0].rows].slice(1).every((row) => row.cells[2].textContent === '0')).toBe(true);
   fireEvent.click(toggle);
@@ -345,8 +346,59 @@ test('unchanged shops skip one continuous iteration, retry after skipping, and r
   fireEvent.click(toggle);
   await vi.advanceTimersByTimeAsync(3000);
   expect(openings().slice(beforeRestart)).toEqual(all);
-  expect(propertyTable.tBodies[0].rows[0].cells[1].textContent).toBe('6');
-  expect(propertyTable.tBodies[0].rows[0].cells[2].textContent).toBe('6');
+  expect(propertyTable.tBodies[0].rows[0].cells[1].textContent).toBe('7');
+  expect(propertyTable.tBodies[0].rows[0].cells[2].textContent).toBe('7');
+});
+
+test('last run totals fetched items, reused items, and actual save calls without counting skipped shops', async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  let opened = 0;
+  send.mockImplementation(async (message) => {
+    if (message.type === 'open-shop-bump') {
+      const first = opened++ === 0;
+      const result = first
+        ? { ok: true, changes: [{ seller: 'Seller' }], stats: { fetched: 3, reused: 0, updates: 1 } }
+        : { ok: true, changes: [], stats: { fetched: 0, reused: 3, updates: 0 } };
+      setTimeout(() => receive({ type: 'realty-shop-bump-result', runId: message.runId, result }, {}, vi.fn()), 0);
+    }
+    return { ok: true };
+  });
+  RealtyShopBump.init();
+  const lastRun = document.querySelector('[data-test-continuous-bump-last-run]');
+  expect(lastRun.hidden).toBe(true);
+  const toggle = getByRole(document.body, 'button', { name: 'continuously bump' });
+  fireEvent.click(toggle);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(lastRun.hidden).toBe(false);
+  expect(lastRun.textContent).toBe('Last run: fetched 3 · reused 33 · updates 1');
+  receive({ type: 'continuous-shop-bump-tick' }, {}, vi.fn());
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(lastRun.textContent).toBe('Last run: fetched 0 · reused 3 · updates 0');
+  fireEvent.click(toggle);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lastRun.hidden).toBe(true);
+});
+
+test('each iteration starts a fresh cache and passes lookup data to later shops even after a save failure', async () => {
+  const rawPrice = { minPrice: 100003, seller: 'Competitor', sellerUrl: '/info.php?id=321', isNoOffers: false };
+  let opened = 0;
+  send.mockImplementation(async (message) => {
+    if (message.type === 'open-shop-bump') {
+      const first = opened++ % 12 === 0;
+      setTimeout(() => receive({ type: 'realty-shop-bump-result', runId: message.runId,
+        result: { ok: !first, changes: [], priceCache: { ...message.priceCache, 'G:shared': rawPrice } } }, {}, vi.fn()), 0);
+    }
+    return { ok: true };
+  });
+  RealtyShopBump.init();
+  for (let iteration = 0; iteration < 2; iteration++) {
+    fireEvent.click(getByRole(document.body, 'button', { name: 'bump shop prices' }));
+    await vi.advanceTimersByTimeAsync(3000);
+    const messages = send.mock.calls.map(([message]) => message).filter((message) => message.type === 'open-shop-bump');
+    expect(messages[iteration * 12].priceCache).toEqual({});
+    expect(messages[iteration * 12 + 1].priceCache).toEqual({ 'G:shared': rawPrice });
+    expect(messages[iteration * 12 + 11].priceCache).toEqual({ 'G:shared': rawPrice });
+  }
 });
 
 test('property table counts every completed manual check even when no prices change', async () => {
@@ -372,7 +424,7 @@ test('property table counts every completed manual check even when no prices cha
   }
 });
 
-test('an entirely unchanged run skips all shops once, then checks all shops again', async () => {
+test('an entirely unchanged run skips all shops twice, then checks all shops again', async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   send.mockImplementation(async (message) => {
     if (message.type === 'open-shop-bump') {
@@ -393,8 +445,13 @@ test('an entirely unchanged run skips all shops once, then checks all shops agai
   expect([...table.tBodies[0].rows].every((row) => row.cells[1].textContent === '1')).toBe(true);
   receive({ type: 'continuous-shop-bump-tick' }, {}, vi.fn());
   await vi.advanceTimersByTimeAsync(3000);
-  expect(send.mock.calls.filter(([message]) => message.type === 'open-shop-bump')).toHaveLength(24);
+  expect(send.mock.calls.filter(([message]) => message.type === 'open-shop-bump')).toHaveLength(12);
   expect(document.querySelector('[data-test-continuous-bump-count]').textContent).toBe('Runs: 3');
+  expect([...table.tBodies[0].rows].every((row) => row.cells[1].textContent === '1')).toBe(true);
+  receive({ type: 'continuous-shop-bump-tick' }, {}, vi.fn());
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(send.mock.calls.filter(([message]) => message.type === 'open-shop-bump')).toHaveLength(24);
+  expect(document.querySelector('[data-test-continuous-bump-count]').textContent).toBe('Runs: 4');
   expect([...table.tBodies[0].rows].every((row) => row.cells[1].textContent === '2')).toBe(true);
 });
 

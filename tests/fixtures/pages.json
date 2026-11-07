@@ -1,4 +1,26 @@
 {
+  "syndicate-production": {
+    "file": "pages/syndicate-production.html",
+    "sourceUrlPattern": "/syndicate.php?id=<id>&page=own",
+    "encoding": "utf-8",
+    "originalEncoding": "windows-1251",
+    "features": ["realty-salary-analytics"]
+  },
+  "property-salary": {
+    "file": "pages/property-salary.html",
+    "sourceUrlPattern": "/object.php?id=<id>",
+    "encoding": "utf-8",
+    "originalEncoding": "windows-1251",
+    "features": ["realty-salary-analytics"]
+  },
+  "ops-archive": {
+    "file": "pages/ops-archive.html",
+    "sourceUrlPattern": "/ops.php?cls=warehouse&fam=<family>",
+    "capturedAt": "2026-10-09",
+    "encoding": "utf-8",
+    "originalEncoding": "windows-1251",
+    "features": ["ops-stats-dom-archive", "ops-mission-statistics", "ops-mission-reference"]
+  },
   "ops": {
     "file": "pages/ops.html",
     "sourceUrlPattern": "/ops.php",

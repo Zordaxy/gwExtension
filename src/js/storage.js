@@ -13,6 +13,8 @@ export const Storage = {
             return null;
         }
 
+        // Keep the canonical hours key: every recipe uses it for labor quantity,
+        // while Settings.resources.hours is the shared salary per labor hour.
         let resources = Settings.resources;
         let price = 0;
         for (let key of Object.keys(supply)) {
@@ -24,7 +26,12 @@ export const Storage = {
     },
 
     getItems() {
-        return window.localStorage.getItem(Keys.itemKey) || [];
+        try {
+            const items = JSON.parse(window.localStorage.getItem(Keys.itemKey) || '[]');
+            return Array.isArray(items) ? items : [];
+        } catch {
+            return [];
+        }
     },
 
     saveItem(item) {
@@ -36,7 +43,7 @@ export const Storage = {
     },
 
     hasItem(item) {
-        this.getItems().includes(item);
+        return this.getItems().includes(item);
     },
 
     removeItem(el) {
@@ -87,6 +94,16 @@ export const Storage = {
             delete all[propertyId];
             window.localStorage.setItem(Keys.propertyTypes, JSON.stringify(all));
         }
+    },
+
+    // Exact [id, URL, sector] list selected by "refresh properties", separate from
+    // the item/type caches which may have only partially learned details.
+    getProductionProperties() {
+        return JSON.parse(window.localStorage.getItem('production-properties') || 'null');
+    },
+
+    setProductionProperties(properties) {
+        window.localStorage.setItem('production-properties', JSON.stringify(properties));
     },
 
     // propertyId -> developed item ids[], learned the same way. Used to mark in
@@ -146,6 +163,25 @@ export const Storage = {
         return JSON.parse(window.localStorage.getItem(Keys.shopProfitOverrides) || '{}');
     },
 
+    getShopMaxPriceOverrides() {
+        return JSON.parse(window.localStorage.getItem(Keys.shopMaxPriceOverrides) || '{}');
+    },
+
+    setShopMaxPriceOverride(shopId, itemId, checked) {
+        if (!shopId || !itemId) return;
+        const all = this.getShopMaxPriceOverrides();
+        if (checked) {
+            all[shopId] ||= {};
+            all[shopId][itemId] = true;
+        } else if (all[shopId]) {
+            delete all[shopId][itemId];
+            if (!Object.keys(all[shopId]).length) delete all[shopId];
+        }
+        if (Object.keys(all).length) {
+            window.localStorage.setItem(Keys.shopMaxPriceOverrides, JSON.stringify(all));
+        } else window.localStorage.removeItem(Keys.shopMaxPriceOverrides);
+    },
+
     setShopProfitOverride(shopId, itemId, checked) {
         if (!shopId || !itemId) {
             return;
@@ -192,5 +228,6 @@ class Keys {
     static shopMissing = 'shop-missing';
     static shopSaveTimes = 'shop-save-times';
     static shopProfitOverrides = 'shop-profit-overrides';
+    static shopMaxPriceOverrides = 'shop-max-price-overrides';
     static specialSettings = 'object-special-settings';
 }

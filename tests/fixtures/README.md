@@ -1,5 +1,16 @@
 # Page fixtures
 
+`pages/syndicate-production.html` retains all 111 production property links from
+the supplied `/syndicate.php?id=6001&page=own` capture. `pages/property-salary.html`
+retains the property heading, capacity, and work bonus from `/object.php?id=21453`.
+Account navigation, owner details, timers, scripts, and unrelated sections are removed.
+
+`pages/ops-archive.html` retains the family tabs, a mission-card heading, and five archive entries from
+the supplied `/ops.php?cls=warehouse&fam=terminals` capture for OpsStats.
+Account content, signed forms, game scripts, inline handlers, and extension
+controls are removed. Hidden class/family inputs retain the parser context;
+the mission's raid and reconnaissance AP costs are retained for per-AP statistics.
+
 `pages/realty-shops.html` keeps the realty heading and property links from the
 supplied `info.realty.php?id=1736883` capture, including all 12 shops. Account
 navigation, inventories, scripts, extension controls, balances, lease details,

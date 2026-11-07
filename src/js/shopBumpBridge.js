@@ -7,8 +7,11 @@ export const ShopBumpBridge = {
     if (!globalThis.chrome?.runtime?.onMessage) return;
     ShopBump.onProgress = (progress) => {
       chrome.runtime.sendMessage({ type: 'shop-bump-progress',
-        propertyId: ShopBump.propertyId, progress }).catch(() => {});
+        propertyId: ShopBump.propertyId, progress,
+        ...(ShopBump.runStats ? { stats: { ...ShopBump.runStats } } : {}) }).catch(() => {});
     };
+    ShopBump.onStats = (stats) => chrome.runtime.sendMessage({ type: 'shop-bump-stats',
+      propertyId: ShopBump.propertyId, stats }).catch(() => {});
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (message?.type !== 'run-shop-bump') return;
       const button = document.querySelector('[data-test-bump-prices]');
@@ -17,6 +20,8 @@ export const ShopBumpBridge = {
         return;
       }
       sendResponse({ ok: true });
+      ShopBump.priceCache = message.priceCache || null;
+      ShopBump.runStats = message.priceCache ? { fetched: 0, reused: 0, updates: 0 } : null;
       // Space the first market request from the tab's edit-page navigation.
       Promise.resolve().then(async () => {
         await new Promise((resolve) => setTimeout(resolve, 200));
@@ -28,7 +33,9 @@ export const ShopBumpBridge = {
             propertyId: ShopBump.propertyId, available: true, result });
         }
       }).catch((error) => {
-        chrome.runtime.sendMessage({ type: 'shop-bump-failed', error: error.message }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'shop-bump-failed', error: error.message,
+          ...(ShopBump.runStats ? { stats: { ...ShopBump.runStats } } : {}),
+          ...(ShopBump.priceCache ? { priceCache: ShopBump.priceCache } : {}) }).catch(() => {});
       });
     });
     chrome.runtime.sendMessage({

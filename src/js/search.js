@@ -4,6 +4,7 @@ import { Fetcher } from "./fetchers";
 import { AddLine } from "./addLine";
 import { Settings } from "./settings";
 import { ShopBump } from "./shopBump";
+import { Storage } from './storage';
 
 export const Search = {
   // Build the shop-table controls (countShop + apply all) up front, so the
@@ -27,13 +28,14 @@ export const Search = {
     }
   },
 
-  async findShopPrices({ render = true, scroll = true } = {}) {
+  async findShopPrices({ render = true, scroll = true, priceCache = null, stats = null } = {}) {
     if (!this.controls) {
       return;
     }
     const island = Parse.parseIsland();
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const table = this.controls.table;
+    const shopId = table.closest('form')?.querySelector('input[name="id"]')?.value;
     table.querySelectorAll('[data-test-edit-price-in-property]').forEach((cell) => {
       cell.nextElementSibling?.remove();
       cell.remove();
@@ -60,27 +62,49 @@ export const Search = {
       let inputPriceLine = row.querySelectorAll("td input[name]");
       let resourceId = inputPriceLine[0].name.slice(7, -1);
 
-      const shopsDoc = await Fetcher.shopsList(resourceId);
-      const parsedShops = Parse.shopPriceFromShopsList(shopsDoc);
-      const localData = parsedShops[island];
+      const cacheKey = `${island}:${resourceId}`;
+      let localData = priceCache?.[cacheKey];
+      if (localData && stats) stats.reused++;
       if (!localData) {
-        throw new Error(`No shop price data for ${resourceId}`);
-      }
-
-      if (localData?.isNoOffers) {
-        await delay(200);
-        const marketDoc = await Fetcher.adverticementsList(resourceId);
-        localData.minPrice = Parse.gosPrice(marketDoc);
-        const basePrice = Parse.basePrice(marketDoc);
-        if (basePrice !== undefined) {
-          localData.maxAllowedPrice = basePrice * 1.3;
+        const offersKey = `offers:${resourceId}`;
+        let parsedShops = priceCache?.[offersKey];
+        if (!parsedShops) {
+          if (stats) stats.fetched++;
+          const shopsDoc = await Fetcher.shopsList(resourceId);
+          parsedShops = Parse.shopPriceFromShopsList(shopsDoc);
+          if (priceCache) priceCache[offersKey] = parsedShops;
+        } else if (stats) stats.reused++;
+        localData = parsedShops[island] ? { ...parsedShops[island] } : null;
+        if (!localData) {
+          throw new Error(`No shop price data for ${resourceId}`);
         }
+      }
+      const useMaxPrice = Storage.getShopMaxPriceOverrides()[shopId]?.[resourceId] === true;
+      if (localData.isNoOffers || render || useMaxPrice) {
+        const marketKey = `market:${resourceId}`;
+        let market = priceCache?.[marketKey];
+        if (!market) {
+          await delay(200);
+          const marketDoc = await Fetcher.adverticementsList(resourceId);
+          market = { minPrice: Parse.gosPrice(marketDoc) };
+          const basePrice = Parse.basePrice(marketDoc);
+          if (basePrice !== undefined) market.maxAllowedPrice = basePrice * 1.3;
+          if (priceCache && ((Number(market.minPrice) > 0 && Number.isFinite(Number(market.minPrice))) ||
+              Number.isFinite(market.maxAllowedPrice))) {
+            priceCache[marketKey] = market;
+          }
+        }
+        if (localData.isNoOffers) Object.assign(localData, market);
+        else if (market.maxAllowedPrice !== undefined) localData.maxAllowedPrice = market.maxAllowedPrice;
       }
       if (!Number.isFinite(Number(localData.minPrice)) || Number(localData.minPrice) <= 0) {
         throw new Error(`Invalid shop price for ${resourceId}`);
       }
-      const recommendation = AddLine.shopRecommendation(localData, resourceId,
-        table.closest('form')?.querySelector('input[name="id"]')?.value);
+      if (useMaxPrice && !Number.isFinite(localData.maxAllowedPrice)) {
+        throw new Error(`Maximum shop price is unavailable for ${resourceId}`);
+      }
+      if (priceCache) priceCache[cacheKey] = { ...localData };
+      const recommendation = AddLine.shopRecommendation(localData, resourceId, shopId);
       recommendations.push({ row, input: row.querySelectorAll('td input')[2],
         itemId: resourceId, seller: localData.seller ?? null,
         sellerUrl: localData.sellerUrl ?? null,

@@ -1,10 +1,43 @@
 import { expect, test, vi } from "vitest";
 import { fireEvent } from "@testing-library/dom";
 
-vi.mock("js/storage", () => ({ Storage: { getPropertyTypes: () => ({}) } }));
+vi.mock("js/storage", () => ({ Storage: {
+    getPropertyTypes: () => ({}), clearPropertyInfo: vi.fn(), setProductionProperties: vi.fn(),
+} }));
 
 import { Realty } from "js/features/realty";
 import { loadPage } from '../helpers/loadPage';
+import { Storage } from 'js/storage';
+import { PropertyInfo } from 'js/propertyInfo';
+import { Http } from 'js/http';
+
+test('refresh persists the full production input list before learning individual property details', async () => {
+    document.body.innerHTML = `<nav><a id="chathref">Chat</a></nav><table class="withborders"><tbody>
+        <tr><th>Property</th><th>Sector</th></tr>
+        ${[['101', 'Завод', 'North'], ['102', 'Фабрика', 'North'], ['103', 'Шахта', 'South'],
+            ['104', 'Магазин', 'West'], ['105', 'Банк', 'East']]
+            .map(([id, name, sector]) => `<tr><td><a href="/object.php?id=${id}">${name}</a></td><td>${sector}</td></tr>`).join('')}
+        </tbody></table>`;
+    const previousChrome = globalThis.chrome;
+    const set = vi.fn(async () => {});
+    globalThis.chrome = { storage: { local: { set } } };
+    const record = vi.spyOn(PropertyInfo, 'record').mockImplementation(() => {});
+    const fetched = vi.spyOn(Http, 'fetchGet').mockResolvedValue(document);
+    vi.spyOn(Http, 'processWithDelay').mockImplementation(async (list, callback) => {
+        for (const entry of list) await callback(entry);
+    });
+    new Realty().sortProperties();
+    try {
+        await document.querySelector('.refresh-properties').onclick();
+    } finally {
+        globalThis.chrome = previousChrome;
+    }
+    expect(Storage.setProductionProperties).toHaveBeenCalledWith([['101', 'North'], ['102', 'North'], ['103', 'South']]
+        .map(([id, sector]) => [id, `https://www.gwars.io/object.php?id=${id}`, sector]));
+    expect(set).toHaveBeenCalledWith({ gwProductionSectors: ['North', 'South'] });
+    expect(fetched).toHaveBeenCalledTimes(3);
+    expect(record.mock.calls.map(([, id]) => id)).toEqual(['101', '102', '103']);
+});
 
 test.each([
     ['Michegan', '$'], ['Other player', '$'], ['Michegan', 'Гб'], ['Other player', 'Гб'],

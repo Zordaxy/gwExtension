@@ -45,6 +45,20 @@ legend {
   justify-content: flex-start;
   gap: 6px;
 }
+.field--profit-multiplier {
+  white-space: nowrap;
+}
+.field--profit-multiplier input[type="number"] {
+  width: 56px;
+}
+.production-price-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px auto;
+}
+.production-price-field input[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+}
 .field--friends {
   flex-direction: column;
   align-items: stretch;

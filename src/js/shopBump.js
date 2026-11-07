@@ -4,8 +4,14 @@ export const ShopBump = {
   lastResult: null,
   propertyId: null,
   onProgress: null,
+  priceCache: null,
+  runStats: null,
+  onStats: null,
   init(table, controls) {
     this.lastResult = null;
+    this.priceCache = null;
+    this.runStats = null;
+    this.onStats = null;
     const heading = [...document.querySelectorAll('b')].find((element) =>
       element.textContent.trim() === 'Управление счетом');
     const form = table.closest('form');
@@ -63,12 +69,16 @@ export const ShopBump = {
         const saved = pending.prices.every(({ name, value }) =>
           form.elements.namedItem(name)?.value === value);
         if (saved) {
-          this.lastResult = { ok: true, changes: pending.changes };
+          this.lastResult = { ok: true, changes: pending.changes,
+            ...(pending.stats ? { stats: pending.stats } : {}),
+            ...(pending.priceCache ? { priceCache: pending.priceCache } : {}) };
           check.style.visibility = 'visible';
           showProgress({ checked: pending.prices.length, total: pending.prices.length });
           console.log('bump prices: changed items', pending.changes);
         } else {
-          this.lastResult = { ok: false, error: 'Saved prices did not match the submitted prices' };
+          this.lastResult = { ok: false, error: 'Saved prices did not match the submitted prices',
+            ...(pending.stats ? { stats: pending.stats } : {}),
+            ...(pending.priceCache ? { priceCache: pending.priceCache } : {}) };
           console.error('bump prices: saved prices did not match the submitted prices');
         }
       }
@@ -84,7 +94,9 @@ export const ShopBump = {
       check.style.visibility = 'hidden';
       try {
         if (!controls.countButton.disabled) {
-          controls.countButton.onclick({ render: false, scroll: false });
+          controls.countButton.onclick({ render: false, scroll: false,
+            ...(this.runStats ? { stats: this.runStats } : {}),
+            ...(this.priceCache ? { priceCache: this.priceCache } : {}) });
         } else if (controls.progress) {
           showProgress(controls.progress);
         }
@@ -103,7 +115,9 @@ export const ShopBump = {
           }));
         if (!changes.length) {
           sessionStorage.removeItem(key);
-          this.lastResult = { ok: true, changes: [] };
+          this.lastResult = { ok: true, changes: [],
+            ...(this.runStats ? { stats: { ...this.runStats } } : {}),
+            ...(this.priceCache ? { priceCache: this.priceCache } : {}) };
           check.style.visibility = 'visible';
           check.title = 'Shop prices checked · no changes';
           button.disabled = false;
@@ -115,14 +129,22 @@ export const ShopBump = {
         const prices = before.map(({ input }) => ({ name: input.name, value: input.value }));
         // Keep the save request at least 200ms after the last price request.
         await new Promise((resolve) => setTimeout(resolve, 200));
-        sessionStorage.setItem(key, JSON.stringify({ prices, changes }));
+        if (this.runStats) {
+          this.runStats.updates++;
+          await this.onStats?.({ ...this.runStats });
+        }
+        sessionStorage.setItem(key, JSON.stringify({ prices, changes,
+          ...(this.runStats ? { stats: this.runStats } : {}),
+          ...(this.priceCache ? { priceCache: this.priceCache } : {}) }));
         save.click();
         return { ok: true, saving: true };
       } catch (error) {
         sessionStorage.removeItem(key);
         button.disabled = false;
         console.error('bump prices failed', error);
-        return { ok: false, error: error.message };
+        return { ok: false, error: error.message,
+          ...(this.runStats ? { stats: { ...this.runStats } } : {}),
+          ...(this.priceCache ? { priceCache: this.priceCache } : {}) };
       }
     };
   },

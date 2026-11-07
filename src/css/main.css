@@ -73,6 +73,23 @@
     border-right: 1px solid var(--gw-border);
 }
 
+.item-finder__sort {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.item-finder__table th[aria-sort="ascending"] .item-finder__sort::after {
+    content: ' ▲';
+}
+
+.item-finder__table th[aria-sort="descending"] .item-finder__sort::after {
+    content: ' ▼';
+}
+
 .item-finder__table th.item {
     width: 150px;
 }
@@ -91,12 +108,13 @@
 
 /* ---------- Selectable rows ---------- */
 
-.row--selected {
-    background-color: lightgreen;
+.item-finder__table .row--selected td {
+    background-color: #eee;
 }
 
-.row--clear {
-    background-color: #fff;
+.item-finder__table .row--selected td,
+.item-finder__table .row--selected td * {
+    color: #888;
 }
 
 /* ---------- Price colors ---------- */
@@ -211,7 +229,8 @@
 }
 
 [data-test-edit-price-in-property],
-[data-test-ignore-profit-treshold] {
+[data-test-ignore-profit-treshold],
+[data-test-max-price-treshold] {
     cursor: pointer;
 }
 
@@ -444,6 +463,50 @@
     vertical-align: middle;
 }
 
+.realty-adjust-resources {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: #339933;
+    font: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.realty-adjust-resources:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.realty-adjust-resources:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+
+.production-adjust-stop {
+    color: #990000;
+}
+
+.production-adjust-failures {
+    margin-top: 8px;
+    text-align: left;
+    color: #990000;
+    font-size: 12px;
+}
+
+.production-adjust-failures table {
+    margin-top: 4px;
+    border-collapse: collapse;
+}
+
+.production-adjust-failures th,
+.production-adjust-failures td {
+    border: 1px solid #c99;
+    padding: 4px 6px;
+    vertical-align: top;
+}
+
 .realty-continuous-bump {
     font-weight: bold;
 }
@@ -501,6 +564,33 @@
 
 .realty-bump-tables .realty-sellers-details {
     margin: 0;
+}
+
+.realty-bump-tables .realty-salary-analytics {
+    width: auto;
+    background: #f0fff0;
+    text-align: left;
+}
+
+.realty-salary-analytics summary,
+.realty-salary-analytics .realty-seller-summary th {
+    padding: 5px 10px;
+}
+
+.realty-salary-analytics summary {
+    border: 1px solid #b5cbb5;
+    background: #d0eed0;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.realty-salary-analytics form,
+.realty-salary-analytics [role="status"]:not(:empty) {
+    padding: 5px 10px;
+}
+
+.realty-salary-analytics .realty-seller-summary {
+    width: 100%;
 }
 
 .realty-bump-panel {

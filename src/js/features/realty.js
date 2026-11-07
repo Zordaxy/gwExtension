@@ -75,7 +75,7 @@ export class Realty {
                 others.push(row);
                 return;
             }
-            const sector = this.#sectorName(row);
+            const sector = PropertyInfo.sectorName(row) || 'Без сектора';
             if (!groups.has(sector)) {
                 groups.set(sector, []);
             }
@@ -107,36 +107,17 @@ export class Realty {
     async #refreshProperties() {
         const button = document.querySelector('.refresh-properties');
         document.querySelector('.refresh-properties-check')?.remove();
-        const properties = [
-            ...new Map(
-                [...document.querySelectorAll('table.withborders tr')]
-                    .filter((row) => {
-                        const type = this.#typeName(row);
-                        return (
-                            type &&
-                            !Realty.SKIP_PREFIXES.some((prefix) =>
-                                type.startsWith(prefix)
-                            )
-                        );
-                    })
-                    .map((row) => {
-                        const link = row.cells[0]?.querySelector(
-                            'a[href*="object.php?id="]'
-                        );
-                        const id = this.#objectId(row);
-                        return id && link ? [id, link.href] : null;
-                    })
-                    .filter(Boolean)
-            ).entries(),
-        ];
+        const properties = PropertyInfo.productionProperties(document);
 
         Storage.clearPropertyInfo();
+        Storage.setProductionProperties(properties);
         if (button) {
             button.textContent = `refreshing 0/${properties.length}`;
             button.style.pointerEvents = 'none';
         }
 
         try {
+            await PropertyInfo.saveProductionSectors(properties);
             let completed = 0;
             await Http.processWithDelay(
                 properties,
@@ -264,10 +245,6 @@ export class Realty {
 
     #typeName(row) {
         return row.cells[0]?.querySelector('a[href*="object.php"]')?.textContent.trim();
-    }
-
-    #sectorName(row) {
-        return row.cells[1]?.textContent.trim() || 'Без сектора';
     }
 
     #objectId(row) {

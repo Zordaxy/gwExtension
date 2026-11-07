@@ -4,11 +4,11 @@ import { loadPage } from '../helpers/loadPage';
 
 vi.mock('js/settings', () => ({ Settings: {
   showButtons: { countShop: true }, friends: [],
-  requiredProfit: { below60000: 10000, from60000To99999: 10000,
-    from100000To199999: 10000, from200000To299999: 10000, from300000: 10000 },
+  requiredDailyProfit: 50000,
 } }));
 vi.mock('js/storage', () => ({ Storage: {
   getCost: vi.fn(() => 0), getShopProfitOverrides: vi.fn(() => ({})),
+  getShopMaxPriceOverrides: vi.fn(() => ({})), setShopMaxPriceOverride: vi.fn(),
 } }));
 vi.mock('js/app', () => ({ App: {} }));
 vi.mock('js/scroll', () => ({ Scroll: { toElement: vi.fn() } }));
@@ -44,6 +44,7 @@ beforeEach(() => {
   ShopBump.onProgress = null;
   Storage.getCost.mockReturnValue(0);
   Storage.getShopProfitOverrides.mockReturnValue({});
+  Storage.getShopMaxPriceOverrides.mockReturnValue({});
   vi.spyOn(Parse, 'parseIsland').mockReturnValue('G');
   vi.spyOn(Parse, 'shopPriceFromShopsList').mockReturnValue({
     G: { minPrice: 100000, seller: 'Competitor', isNoOffers: false },
@@ -185,6 +186,48 @@ test('bridge reports an unchanged shop immediately without waiting for a save re
     propertyId: '118340', available: true, result: { ok: true, changes: [] } });
 });
 
+test('batch cache survives save navigation and is returned with the confirmed result', async () => {
+  const { button, save } = setup();
+  const priceCache = {};
+  ShopBump.priceCache = priceCache;
+  ShopBump.runStats = { fetched: 0, reused: 0, updates: 0 };
+  vi.spyOn(Http, 'fetchGet').mockResolvedValue(document);
+  const pending = button.onclick();
+  await vi.runAllTimersAsync();
+  await pending;
+  expect(Object.keys(priceCache).length).toBeGreaterThan(0);
+  expect(JSON.parse(sessionStorage.getItem('gw-bump-prices:118340')).priceCache).toEqual(priceCache);
+  const stats = { ...ShopBump.runStats };
+  expect(stats.fetched).toBeGreaterThan(0);
+  expect(stats.updates).toBe(1);
+  const savedValues = [...save.form.querySelectorAll('input[name^="pricep["]')]
+    .map((input) => [input.name, input.value]);
+  setup(savedValues);
+  expect(ShopBump.lastResult).toMatchObject({ ok: true, priceCache, stats });
+  expect(sessionStorage.length).toBe(0);
+});
+
+test('unchanged background shop reports lookup counts and zero saves', async () => {
+  const { save } = setup();
+  save.form.querySelectorAll('input[name^="pricep["]').forEach((input) => { input.value = '99998'; });
+  vi.spyOn(Http, 'fetchGet').mockResolvedValue(document);
+  let receive;
+  const send = vi.fn().mockResolvedValue({ ok: true });
+  vi.stubGlobal('chrome', { runtime: { sendMessage: send,
+    onMessage: { addListener: (callback) => { receive = callback; } },
+  } });
+  ShopBumpBridge.init();
+  receive({ type: 'run-shop-bump', priceCache: {} }, {}, vi.fn());
+  await vi.runAllTimersAsync();
+  const result = send.mock.calls.filter(([message]) => message.type === 'shop-bump-ready').at(-1)[0].result;
+  expect(result.changes).toEqual([]);
+  expect(result.stats).toEqual({
+    fetched: Object.keys(result.priceCache).filter((key) => key.startsWith('offers:')).length,
+    reused: 0, updates: 0,
+  });
+  expect(result.stats.fetched).toBeGreaterThan(0);
+});
+
 test('failed price lookup never applies or saves and allows retry', async () => {
   const { button, check, submit } = setup();
   vi.spyOn(Http, 'fetchGet').mockRejectedValueOnce(new Error('network failed'))
@@ -257,10 +300,47 @@ test('manual countShop still renders recommendations, scrolls, and supports appl
   expect(submit).not.toHaveBeenCalled();
 });
 
-test.each([[false, 190000], [true, 99998]])(
-  'silent bump respects profit override %s and recommends %s', async (ignoreProfit, expected) => {
+test.each([false, true])('silent bump uses saved maximum-price checkbox with profit override %s', async (ignoreProfit) => {
+  const { button, submit } = setup();
+  Storage.getCost.mockReturnValue(100001);
+  Storage.getShopMaxPriceOverrides.mockReturnValue({ 118340: { carryingvest: true } });
+  Storage.getShopProfitOverrides.mockReturnValue({ 118340: { carryingvest: ignoreProfit } });
+  vi.spyOn(Parse, 'gosPrice').mockReturnValue(293760);
+  vi.spyOn(Parse, 'basePrice').mockReturnValue(210000);
+  vi.spyOn(Http, 'fetchGet').mockResolvedValue(document);
+  fireEvent.click(button);
+  await vi.runAllTimersAsync();
+  expect(document.querySelector('input[name="pricep[carryingvest]"]').value).toBe('272000');
+  expect(document.querySelector('[data-test-max-price-treshold]')).toBeNull();
+  const pending = JSON.parse(sessionStorage.getItem('gw-bump-prices:118340'));
+  expect(pending.changes.find(({ itemId }) => itemId === 'carryingvest'))
+    .toMatchObject({ sellerPrice: 100000, to: 272000 });
+  expect(submit).toHaveBeenCalledOnce();
+});
+
+test('silent bump does not save if the selected maximum price cannot be determined', async () => {
+  const { button, submit } = setup();
+  Storage.getShopMaxPriceOverrides.mockReturnValue({ 118340: { carryingvest: true } });
+  vi.spyOn(Http, 'fetchGet').mockResolvedValue(document);
+  vi.spyOn(Parse, 'basePrice').mockReturnValue(undefined);
+  vi.spyOn(Parse, 'gosPrice').mockReturnValue(undefined);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const pending = button.onclick();
+  await vi.runAllTimersAsync();
+  expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('Maximum shop price is unavailable') });
+  expect(submit).not.toHaveBeenCalled();
+  expect(sessionStorage.length).toBe(0);
+});
+
+test.each([
+  [false, 95000, 200000],
+  [false, 100000, 200000],
+  [false, 100001, 300000],
+  [true, 95000, 99998],
+])(
+  'silent bump respects profit override %s with cost %s and recommends %s', async (ignoreProfit, cost, expected) => {
     const { button, submit } = setup();
-    Storage.getCost.mockReturnValue(95000);
+    Storage.getCost.mockReturnValue(cost);
     Storage.getShopProfitOverrides.mockReturnValue({ 118340: { carryingvest: ignoreProfit } });
     vi.spyOn(Http, 'fetchGet').mockResolvedValue(document);
     fireEvent.click(button);

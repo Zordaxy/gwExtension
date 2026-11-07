@@ -3,49 +3,37 @@ import { Http } from './http';
 import { Settings } from './settings';
 import { App } from './app';
 import { Scroll } from './scroll';
-
-// Price-band boundaries are fixed; only their required-profit amounts are
-// configurable. Read Settings at call time so popup changes affect the next
-// countShop run without reloading the game page.
-export const minMargin = (price) => {
-    const configured = price < 60000
-        ? Settings.requiredProfit.below60000
-        : price < 100000
-            ? Settings.requiredProfit.from60000To99999
-            : price < 200000
-                ? Settings.requiredProfit.from100000To199999
-                : price < 300000
-                    ? Settings.requiredProfit.from200000To299999
-                    : Settings.requiredProfit.from300000;
-
-    return Settings.halveRequiredProfit ? configured / 2 : configured;
-};
+import { Profit } from './profit';
 
 export const AddLine = {
-    shopRecommendation(minShop, itemId, shopId) {
+    shopRecommendation(minShop, itemId, shopId, overrides = {}) {
         shopId ||= new URLSearchParams(window.location.search).get('id')
             || document.querySelector('input[name="id"]')?.value;
-        const ignoreProfit = !!shopId && Storage.getShopProfitOverrides()[shopId]?.[itemId] === true;
+        const ignoreProfit = overrides.ignoreProfit ?? (!!shopId && Storage.getShopProfitOverrides()[shopId]?.[itemId] === true);
+        const useMaxPrice = overrides.useMaxPrice ?? (!!shopId && Storage.getShopMaxPriceOverrides()[shopId]?.[itemId] === true);
+        const maximumPrice = Number.isFinite(minShop.maxAllowedPrice) ? this._maximumShopPrice(minShop.maxAllowedPrice) : null;
         const cost = Storage.getCost(itemId) || 0;
         const hasMaxAllowedPrice = minShop.isNoOffers && Number.isFinite(minShop.maxAllowedPrice);
-        const minPrice = hasMaxAllowedPrice
+        const minPrice = useMaxPrice && maximumPrice !== null ? maximumPrice : hasMaxAllowedPrice
             ? this._adjustedPrice(Number(minShop.minPrice), minShop)
             : Number(minShop.minPrice);
         const profit = minPrice - cost;
+        const dailyProfit = Profit.perDay(itemId, profit);
 
         // Thin margins are red. The base-price fallback takes precedence over
-        // twice-cost pricing when no eligible shop offers exist.
-        const isThin = cost > 0 && profit < minMargin(minPrice);
-        const expected = hasMaxAllowedPrice ? minPrice : isThin
-            ? Math.round(cost * 2)
+        // cost-plus pricing when no eligible shop offers exist.
+        const isThin = cost > 0 && (dailyProfit === null || dailyProfit < Profit.requiredPerDay());
+        const expected = (useMaxPrice && maximumPrice !== null) || hasMaxAllowedPrice ? minPrice : isThin
+            ? Math.ceil((cost + 100000) / 100000) * 100000
             : this._adjustedPrice(minPrice, minShop);
 
-        return { shopId, ignoreProfit, minPrice, profit, isThin, expected,
-            price: ignoreProfit ? this._adjustedPrice(minPrice, minShop) : expected };
+        return { shopId, ignoreProfit, useMaxPrice, maximumPrice, minPrice, profit, dailyProfit, isThin, expected,
+            price: useMaxPrice && maximumPrice !== null ? maximumPrice
+                : ignoreProfit ? this._adjustedPrice(minPrice, minShop) : expected };
     },
 
     appendShopCount(row, minShop, itemId, recommendation) {
-        const { shopId, ignoreProfit, minPrice, profit, isThin, expected, price } =
+        const { shopId, ignoreProfit, useMaxPrice, maximumPrice, minPrice, profit, isThin, price } =
             recommendation || this.shopRecommendation(minShop, itemId);
 
         const priceClass = isThin ? 'red' : minShop.isNoOffers ? 'brown' : 'green';
@@ -73,17 +61,39 @@ export const AddLine = {
         // Label clicks also trigger a checkbox click; only the change event
         // should apply the newly selected recommendation.
         overrideLabel.onclick = (event) => event.stopPropagation();
+        const maximumLabel = document.createElement('label');
+        const maximum = document.createElement('input');
+        maximum.type = 'checkbox';
+        maximum.checked = useMaxPrice;
+        maximum.disabled = maximumPrice === null;
+        maximum.setAttribute('data-test-max-price-treshold', '');
+        maximum.setAttribute('aria-label', 'Use maximum shop price');
+        maximumLabel.title = maximumPrice === null ? 'Maximum shop price is unavailable' : `Maximum shop price: ${maximumPrice}`;
+        maximumLabel.append(maximum);
+        maximumLabel.onclick = (event) => event.stopPropagation();
+        const applyOverride = () => {
+            const selected = this.shopRecommendation(minShop, itemId, shopId,
+                { ignoreProfit: override.checked, useMaxPrice: maximum.checked });
+            countTd.dataset.expected = selected.price;
+            countTd.querySelector('span').textContent = selected.minPrice;
+            countTd.setAttribute('newPrice', selected.minPrice);
+            const profitSpan = countTd.querySelectorAll('span')[1];
+            profitSpan.textContent = selected.profit > 0 ? `+${selected.profit}` : String(selected.profit);
+            profitSpan.className = selected.profit > 0 ? 'green' : 'red';
+            this._changeShopPrice({ target: countTd });
+        };
         override.onchange = () => {
             Storage.setShopProfitOverride(shopId, itemId, override.checked);
-            countTd.dataset.expected = override.checked
-                ? this._adjustedPrice(minPrice, minShop)
-                : expected;
-            this._changeShopPrice({ target: countTd });
+            applyOverride();
+        };
+        maximum.onchange = () => {
+            Storage.setShopMaxPriceOverride(shopId, itemId, maximum.checked);
+            applyOverride();
         };
         countTd.append(` ${minShop.seller}`);
 
         const overrideTd = document.createElement('td');
-        overrideTd.appendChild(overrideLabel);
+        overrideTd.append(overrideLabel, ' ', maximumLabel);
 
         row.append(countTd, overrideTd);
         this._markShopRow(countTd);
@@ -94,7 +104,7 @@ export const AddLine = {
     _adjustedPrice(minPrice, minShop) {
         if (minShop.isNoOffers) {
             if (Number.isFinite(minShop.maxAllowedPrice)) {
-                return Math.floor((minShop.maxAllowedPrice - 900) / 1000) * 1000;
+                return this._maximumShopPrice(minShop.maxAllowedPrice);
             }
             return minPrice - 1001;
         }
@@ -102,6 +112,10 @@ export const AddLine = {
             return Math.floor((minPrice - 1) / 2) * 2;
         }
         return minPrice;
+    },
+
+    _maximumShopPrice(limit) {
+        return Math.floor((limit - 900) / 1000) * 1000;
     },
 
     _changeShopPrice(event) {
@@ -270,30 +284,42 @@ export const AddLine = {
         }, 800);
     },
 
-    addItemLine(text, itemId) {
+    addItemLine(text, itemId, sortValues = []) {
         let itemLine = document.createElement('tr');
         itemLine.innerHTML = text;
+        sortValues.forEach((value, column) => {
+            itemLine.cells[column].dataset.sortValue = Number.isFinite(value) ? String(value) : '';
+        });
 
         App.result.content.appendChild(itemLine);
 
         if (itemId) {
-            let checkBox = document.getElementById(itemId);
-            checkBox.onclick = this._selectItem;
-
-            if (Storage.hasItem(itemId)) {
-                checkBox.parentNode.parentNode.classList.add("row--selected");
-                checkBox.checked = true;
-            }
+            const checkBox = itemLine.querySelector('input[type="checkbox"]');
+            // Keep the original position even while the row lives in the bottom group.
+            const position = document.createComment(`item: ${itemId}`);
+            itemLine.before(position);
+            const section = [...App.result.content.querySelectorAll('.section-header')].at(-1);
+            const updateRow = () => {
+                itemLine.classList.toggle('row--selected', checkBox.checked);
+                if (checkBox.checked) {
+                    itemLine.classList.remove('is-hidden');
+                    App.result.checkedContent.appendChild(itemLine);
+                } else {
+                    position.after(itemLine);
+                    itemLine.classList.toggle('is-hidden', section?.classList.contains('is-collapsed') || false);
+                }
+                App.result.updateCheckedSection();
+                App.result.applySort();
+            };
+            checkBox.checked = Storage.hasItem(itemId);
+            checkBox.onchange = () => {
+                if (checkBox.checked) Storage.saveItem(itemId);
+                else Storage.removeItem(itemId);
+                updateRow();
+            };
+            updateRow();
         }
 
         return itemLine;
-    },
-
-    _selectItem(event) {
-        let checkBox = event.target || event.srcElement;
-        let row = checkBox.parentNode.parentNode;
-        row.classList.toggle("row--selected", checkBox.checked);
-        row.classList.toggle("row--clear", !checkBox.checked);
-        Storage.saveItem(checkBox.id);
     },
 }

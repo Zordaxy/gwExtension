@@ -1,6 +1,7 @@
 import { Settings } from 'js/settings';
 import { STORAGE_KEY } from 'js/settingsConfig';
 import { sellerProfileUrl, sellerSearchUrl } from 'js/parseUtils';
+import { RealtySalaryAnalytics } from './realtySalaryAnalytics';
 
 export const RealtyShopBump = {
   makeTableCollapsible(table, label) {
@@ -115,6 +116,10 @@ export const RealtyShopBump = {
     started.className = 'realty-bump-started';
     started.setAttribute('data-test-continuous-bump-started', '');
     started.hidden = true;
+    const lastRun = document.createElement('span');
+    lastRun.className = 'realty-bump-last-run';
+    lastRun.setAttribute('data-test-continuous-bump-last-run', '');
+    lastRun.hidden = true;
     heading.append(' ', button, ' ', continuousButton);
     const summaryLayout = document.createElement('div');
     summaryLayout.className = 'realty-bump-summary-layout';
@@ -123,7 +128,7 @@ export const RealtyShopBump = {
     const statusPanel = document.createElement('div');
     statusPanel.className = 'realty-bump-panel';
     statusPanel.setAttribute('data-test-continuous-bump-panel', '');
-    statusPanel.append(status, progress, counter, started, elapsed, countdown, itemProgress);
+    statusPanel.append(status, progress, counter, started, elapsed, countdown, lastRun, itemProgress);
     summaryLayout.append(tables, statusPanel);
     heading.append(summaryLayout);
     const sellerTable = document.createElement('table');
@@ -160,6 +165,7 @@ export const RealtyShopBump = {
     this.makeTableCollapsible(propertyTable, 'property');
     propertyDetails.append(propertyTable);
     tables.append(propertyDetails);
+    RealtySalaryAnalytics.init(tables);
     const propertyTotals = new Map(this.shops().map((shop) => [shop.id, { ...shop, iterations: 0, runsWithUpdate: 0 }]));
     const updateProperties = (results = []) => {
       for (const result of results) {
@@ -219,7 +225,7 @@ export const RealtyShopBump = {
     let running = false;
     let toggling = false;
     let runs = 0;
-    let unchangedShops = new Set();
+    let unchangedShops = new Map();
     let countdownTimer;
     let nextRunAt;
     const canStartRun = () => !running && !waiting;
@@ -265,6 +271,7 @@ export const RealtyShopBump = {
       progress.hidden = inactive;
       elapsed.hidden = inactive;
       started.hidden = inactive || !started.dateTime;
+      lastRun.hidden = inactive || !lastRun.textContent;
       itemProgress.hidden = inactive || !currentShop.textContent;
       counter.textContent = `Runs: ${runs}`;
       updateElapsed();
@@ -308,7 +315,10 @@ export const RealtyShopBump = {
       updateStatus();
       const shops = this.interleaveShops(this.shops());
       const results = [];
-      const nextUnchangedShops = new Set();
+      // This cache belongs only to this full iteration, including manual batches.
+      const priceCache = {};
+      const runStats = { fetched: 0, reused: 0, updates: 0 };
+      const nextUnchangedShops = new Map();
       let skipped = 0;
       const updateProgress = () => {
         progress.textContent = `shops: ${results.length}/${shops.length}${skipped ? ` (${skipped} skipped)` : ''}`;
@@ -320,12 +330,14 @@ export const RealtyShopBump = {
           currentShop.textContent = `${shop.name} #${shop.id}`;
           currentShop.href = `/object.php?id=${shop.id}`;
           if (consoleOnly && unchangedShops.has(shop.id)) {
+            const remainingSkips = unchangedShops.get(shop.id) - 1;
+            if (remainingSkips > 0) nextUnchangedShops.set(shop.id, remainingSkips);
             skipped++;
             results.push({ ...shop, ok: true, skipped: true, changes: [] });
             itemBar.max = 1;
             itemBar.value = 1;
             itemBar.removeAttribute('aria-valuetext');
-            itemText.textContent = 'Skipped · no changes last run';
+            itemText.textContent = 'Skipped · no changes on last check';
             updateProgress();
             continue;
           }
@@ -339,20 +351,25 @@ export const RealtyShopBump = {
           const completed = new Promise((resolve) => { waiting = { runId, resolve, checked: -1 }; });
           let result;
           try {
-            const opened = await chrome.runtime.sendMessage({ type: 'open-shop-bump', propertyId: shop.id, runId });
+            const opened = await chrome.runtime.sendMessage({ type: 'open-shop-bump', propertyId: shop.id, runId,
+              priceCache: { ...priceCache } });
             result = opened?.ok ? await completed : { ok: false, error: opened?.error || 'Could not open shop tab' };
           } catch (error) {
             result = { ok: false, error: error.message };
           }
           waiting = null;
-          results.push({ ...shop, ...result });
-          if (result.ok && result.changes?.length === 0) nextUnchangedShops.add(shop.id);
+          const { priceCache: checkedPrices, ...report } = result;
+          for (const key of Object.keys(runStats)) runStats[key] += result.stats?.[key] || 0;
+          if (checkedPrices) Object.assign(priceCache, checkedPrices);
+          results.push({ ...shop, ...report });
+          if (result.ok && result.changes?.length === 0) nextUnchangedShops.set(shop.id, 2);
           if (!result.ok) itemText.textContent = 'Failed';
           updateProgress();
         }
         if (consoleOnly) unchangedShops = nextUnchangedShops;
         updateSellers(results);
         updateProperties(results);
+        lastRun.textContent = `Last run: fetched ${runStats.fetched} · reused ${runStats.reused} · updates ${runStats.updates}`;
         if (consoleOnly) {
           runs++;
           console.log('continuously bump results', { run: runs, results });
@@ -395,7 +412,7 @@ export const RealtyShopBump = {
         }
         continuous = enable;
         if (enable) {
-          unchangedShops = new Set();
+          unchangedShops = new Map();
           setCountdown(response.nextRunAt);
           document.querySelector('[data-test-shop-bump-results]')?.remove();
           run({ consoleOnly: true });

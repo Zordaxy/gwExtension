@@ -68,35 +68,34 @@
       </fieldset>
 
       <fieldset>
-        <legend>Required profit</legend>
+        <legend>Required daily income</legend>
         <label class="field">
-          Below 60,000
-          <input type="number" min="0" step="any" name="requiredProfit.below60000" />
+          Minimum daily income (100 working hours, max 12 items)
+          <input type="number" min="0" step="any" name="requiredDailyProfit" />
         </label>
-        <label class="field">
-          60,000–99,999
-          <input type="number" min="0" step="any" name="requiredProfit.from60000To99999" />
-        </label>
-        <label class="field">
-          100,000–199,999
-          <input type="number" min="0" step="any" name="requiredProfit.from100000To199999" />
-        </label>
-        <label class="field">
-          200,000–299,999
-          <input type="number" min="0" step="any" name="requiredProfit.from200000To299999" />
-        </label>
-        <label class="field">
-          300,000 and above
-          <input type="number" min="0" step="any" name="requiredProfit.from300000" />
-        </label>
-        <label class="field field--check">
-          <input type="checkbox" name="halveRequiredProfit" /> Halve required profit
-        </label>
+        <div class="field field--check field--profit-multiplier">
+          <input type="checkbox" id="multiply-required-profit" name="multiplyRequiredProfit" />
+          <input type="number" min="0" step="any" name="requiredProfitMultiplier" aria-label="Required profit multiplier" />
+          <label for="multiply-required-profit">Multiply required daily income</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Salary ($/hour)</legend>
+        <p class="hint">Check fields and save, then use adjust resources on your realty page.</p>
+        <label class="field">Default salary <input type="number" min="200" step="1" name="resources.hours" /></label>
+        <div id="sector-salaries"></div>
+        <p class="hint" id="sector-salary-hint">No saved sectors available. Open settings from a game tab. If the saved list is older, run Refresh properties once.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Production level</legend>
+        <label class="field">Min Manufacture level <input type="number" min="0" step="1" name="manuflevel" /></label>
       </fieldset>
 
       <fieldset>
         <legend>Resource prices</legend>
-        <label class="field">hours <input type="number" step="any" name="resources.hours" /></label>
+        <p class="hint">Check the resource prices to include when adjusting properties.</p>
         <label class="field">uranium <input type="number" step="any" name="resources.uranium" /></label>
         <label class="field">ganjium <input type="number" step="any" name="resources.ganjium" /></label>
         <label class="field">steel <input type="number" step="any" name="resources.steel" /></label>

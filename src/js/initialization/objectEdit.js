@@ -403,6 +403,27 @@ export const ObjectEdit = {
             // Keep only resources we have a saved price for.
             .filter(({ row, stored }) => row && stored !== undefined);
 
+        const premium = document.querySelector('input[name="premium"]');
+        if (premium?.closest("tr") && Settings.resources.hours !== undefined) {
+            const propertyId = premium.form?.querySelector('input[name="id"]')?.value || this.propertyId();
+            const sector = Storage.getProductionProperties()?.find(([id]) => id === propertyId)?.[2];
+            const sectorSalary = sector && Settings.sectorSalaryEnabled?.[sector] !== false
+                ? Settings.sectorSalaries?.[sector]
+                : undefined;
+            entries.push({
+                input: premium,
+                row: premium.closest("tr"),
+                stored: Number.isInteger(sectorSalary) && sectorSalary >= 200
+                    ? sectorSalary
+                    : Settings.resources.hours,
+            });
+        }
+
+        const manuflevel = document.querySelector('input[name="manuflevel"]');
+        if (manuflevel?.closest("tr") && Settings.manuflevel !== undefined) {
+            entries.push({ input: manuflevel, row: manuflevel.closest("tr"), stored: Settings.manuflevel });
+        }
+
         if (!entries.length) {
             return;
         }

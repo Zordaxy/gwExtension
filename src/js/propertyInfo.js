@@ -1,5 +1,6 @@
 import { Ordinal } from "data/ordinal";
 import { Storage } from "js/storage";
+import { PRODUCTION_SECTORS_KEY } from "js/settingsConfig";
 
 export const PROPERTY_SKIP_PREFIXES = [
     "Банк",
@@ -9,6 +10,29 @@ export const PROPERTY_SKIP_PREFIXES = [
 ];
 
 export const PropertyInfo = {
+    // The shared input list for both refresh and production-price adjustment.
+    productionProperties(doc) {
+        return [...new Map([...doc.querySelectorAll('table.withborders tr')]
+            .map((row) => {
+                const link = row.cells[0]?.querySelector('a[href*="object.php?id="]');
+                if (!link || PROPERTY_SKIP_PREFIXES.some((prefix) =>
+                    link.textContent.trim().startsWith(prefix))) return null;
+                const url = new URL(link.href, doc.baseURI);
+                const id = url.searchParams.get('id');
+                return /^\d+$/.test(id) && url.origin === location.origin && url.pathname === '/object.php'
+                    ? [id, [id, url.href, this.sectorName(row)]] : null;
+            }).filter(Boolean)).values()];
+    },
+
+    sectorName(row) {
+        return row.cells[1]?.textContent.trim() || '';
+    },
+
+    async saveProductionSectors(properties) {
+        const sectors = [...new Set(properties.map(([, , sector]) => sector).filter(Boolean))];
+        await globalThis.chrome?.storage?.local?.set?.({ [PRODUCTION_SECTORS_KEY]: sectors });
+    },
+
     record(doc, propertyId) {
         if (!propertyId) {
             return;
