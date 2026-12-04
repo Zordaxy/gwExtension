@@ -4,17 +4,15 @@ import { Settings } from 'js/settings';
 export class Eco {
     // TODO: Make Eco adjustable and add to label
     ecoSale = () => {
-        const items1List = Array.from({ length: 60 }, (_, index) => `item_tr1_${index}`);
-        const items2List = Array.from({ length: 60 }, (_, index) => `item_tr2_${index}`);
-
-
-        const itemsList = [...items1List, ...items2List]
-            .map((id) => document.querySelector(`#${id}`))
-            .filter(x => x)
+        const itemsList = Array.from(document.querySelectorAll('[id^="item_tr1_"], [id^="item_tr2_"]'))
             .map(x => ({ ref: [...x.querySelectorAll('a[href="#"]')].find(x => x?.innerText === "Продать"), parent: x }))
             .filter(x => x.ref);
 
         itemsList.forEach(({ ref, parent }) => {
+            const durability = this.#parseDurability(parent);
+            const maxDurability = durability?.match(/\/\s*(\d+)/);
+            if (maxDurability && Number(maxDurability[1]) > 7) return;
+
             const str = ref.nextSibling.nodeValue.trim(); // '[ $84,821 (+10767.8 exp) ]'
 
 
@@ -27,8 +25,6 @@ export class Eco {
             const experience = expMatch ? parseInt(expMatch[1]) : null;  // 10767
 
             const newCost = Number(experience * Settings.eco + amount).toFixed();
-
-            const durability = this.#parseDurability(parent);
 
             const title = this.#parseTitle(parent);
             if (!title) return;
